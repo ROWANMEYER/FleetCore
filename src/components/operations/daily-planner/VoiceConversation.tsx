@@ -113,9 +113,10 @@ export function VoiceConversation({ token, session, onActiveChange, onOpenReport
           : <><button type="button" className={`${button} inline-flex items-center gap-2`} onClick={() => connection.current?.stop()}><PhoneOff size={17} />End conversation</button>
             <button type="button" className={`${button} inline-flex items-center gap-2`} disabled={!connected || saving} aria-pressed={muted}
               onClick={() => { connection.current?.mute(!muted); setMuted(!muted); }}>{muted ? <MicOff size={17} /> : <Mic size={17} />}{muted ? "Unmute" : "Mute"}</button></>}
-        {playbackBlocked && <button type="button" className={button} onClick={() => void connection.current?.play().then(() => setPlaybackBlocked(false)).catch(() => setError("Allow audio playback to hear the assistant."))}>Enable audio</button>}
+        {playbackBlocked && <button type="button" className={button} onClick={() => void connection.current?.play().then(() => setPlaybackBlocked(false)).catch(() => setError("Allow microphone and audio access, then tap Enable microphone and audio again."))}>Enable microphone and audio</button>}
       </div>
       <p className="mt-2 text-xs text-[var(--nav-text-color)]">Audio is shared with Google Gemini during the call. You can interrupt. Calls end after five minutes or when you leave this screen.</p>
+      {active && playbackBlocked && <p className="mt-2 text-sm" role="status">Your browser paused microphone and audio. Tap Enable microphone and audio to continue.</p>}
     </div>
     <div role="log" aria-label="Voice conversation captions" className="max-h-48 min-h-20 min-w-0 space-y-2 overflow-y-auto overscroll-contain">
       {!captions.length && <p className="text-sm text-[var(--nav-text-color)]">Try saying: “Yesterday truck 110 took a full load for Shaveco to Cape Town. Johan was driving.”</p>}

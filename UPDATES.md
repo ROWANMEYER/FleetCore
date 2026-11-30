@@ -1,5 +1,21 @@
 # FleetCore — Project Scope & Updates
 
+## 2026-11-30 - Restore mobile Gemini microphone and playback startup
+
+Rowan reported an Android Chrome/installed-app call connecting with neither sound
+nor microphone input. The audio context was created only after the microphone
+permission promise resolved. Create and resume it synchronously during the Start
+tap instead, before permission and worklet waits can lose browser user activation.
+Detect suspended/interrupted contexts even when resume stays pending, and expose
+an explicit Enable microphone and audio recovery button. Release the context if
+permission or worklet setup fails. PWA cache advances to v104 for installed apps.
+
+Four regression checks cover permission delays, blocked/pending resume and recovery,
+permission refusal and worklet failure cleanup. All 1,343 tests / 88 files and
+TypeScript pass. Production flags, keys, account permissions and backend code are
+unchanged. Physical Android microphone/playback acceptance still requires Rowan's
+retest after the update.
+
 ## 2026-11-30 - Prepare production Google Gemini voice
 
 Rowan selected Gemini for the live site and still needs to create its production

@@ -1,5 +1,21 @@
 # FleetCore — Project Scope & Updates
 
+## 2026-11-30 - Prepare production Google Gemini voice
+
+Rowan selected Gemini for the live site and still needs to create its production
+Google project. Added the Gemini Live WebSocket/PCM transport, server-constrained
+single-use credentials and Google disclosure. Real account/region checks, limits,
+draft review and explicit Save reuse the released Capture Assistant rules. The
+synthetic pilot key, account and hardcoded catalogue are excluded. Gemini selection
+blocks OpenAI session creation rather than falling back to it.
+
+Voice stays off until the owner supplies an approved project's server key and
+explicitly approves company audio/data use and activation. The project-approval
+flag is an administrator attestation, not automatic verification of billing.
+Setup and acceptance steps are in docs/GEMINI_PRODUCTION_SETUP.md. PWA cache v103.
+All 1,339 tests across 87 files pass, including Gemini gate/transport/review tests.
+TypeScript, the optimized production build and full lint pass (0 errors; 62 existing warnings; ignored local release helpers excluded). The Convex dry run validates without deleting indexes. No real provider call or human microphone test has been performed for production.
+
 ## 2026-11-30 - Prepare Capture Assistant production release
 
 Prepared the existing operator controls, account limits/usage, command assistant,

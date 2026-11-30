@@ -5,6 +5,7 @@ type Callbacks = {
   tool: (name: VoiceTool, args: Record<string, unknown>, callId: string) => Promise<unknown>;
   error: (message: string) => void; playbackBlocked: () => void;
 };
+export type VoiceCallbacks = Callbacks;
 export type VoiceEnvironment = {
   microphone: () => Promise<MediaStream>; peer: () => RTCPeerConnection; audio: () => HTMLAudioElement;
   exchange: (sdp: string, secret: string, signal: AbortSignal) => Promise<string>;

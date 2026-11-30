@@ -7,7 +7,8 @@ import { Mic, MicOff, PhoneOff } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { newRequestKey } from "@/src/lib/requestKey";
 import { formatCurrency } from "@/src/pdf/formatters";
-import { LiveVoiceConnection, type VoiceCaption } from "@/src/lib/voice/LiveVoiceConnection";
+import { type VoiceCaption } from "@/src/lib/voice/LiveVoiceConnection";
+import { GeminiVoiceConnection } from "@/src/lib/voice/GeminiVoiceConnection";
 import { voiceLoad, voiceReportRange } from "@/src/lib/voice/toolInput";
 
 type Session = NonNullable<FunctionReturnType<typeof api.assistantCapture.get>>;
@@ -17,10 +18,10 @@ type Range = { startDate: string; endDate: string };
 export function VoiceConversation({ token, session, onActiveChange, onOpenReport }: {
   token: string; session: Session; onActiveChange: (active: boolean) => void; onOpenReport: (range: Range) => void;
 }) {
-  const queries = useMemo<RequestForQueries>(() => ({ status: { query: api.assistantVoice.status, args: { token } } }), [token]);
-  const result = useQueries(queries).status as FunctionReturnType<typeof api.assistantVoice.status> | Error | undefined;
+  const queries = useMemo<RequestForQueries>(() => ({ status: { query: api.assistantGemini.status, args: { token } } }), [token]);
+  const result = useQueries(queries).status as FunctionReturnType<typeof api.assistantGemini.status> | Error | undefined;
   const status = result instanceof Error ? undefined : result;
-  const startSession = useAction(api.assistantVoice.start);
+  const startSession = useAction(api.assistantGemini.start);
   const stage = useMutation(api.assistantCapture.prepareVoice);
   const confirm = useMutation(api.assistantCapture.confirmVoice);
   const [state, setState] = useState("Ready");
@@ -32,7 +33,7 @@ export function VoiceConversation({ token, session, onActiveChange, onOpenReport
   const [saving, setSaving] = useState(false);
   const [text, setText] = useState("");
   const [reportRange, setReportRange] = useState<Range | null>(null);
-  const connection = useRef<LiveVoiceConnection | null>(null);
+  const connection = useRef<GeminiVoiceConnection | null>(null);
   const mounted = useRef(false);
   const revision = useRef(session.revision);
   const saveRequest = useRef<{ key: string; id: string } | null>(null);
@@ -59,12 +60,12 @@ export function VoiceConversation({ token, session, onActiveChange, onOpenReport
 
   async function start() {
     if (active || !status?.enabled) return;
-    if (!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === "undefined") {
+    if (!navigator.mediaDevices?.getUserMedia || typeof WebSocket === "undefined" || typeof AudioContext === "undefined") {
       setError("This browser does not support live voice. Open FleetCore in a current Chrome, Edge or Safari browser with microphone access."); return;
     }
     setError(""); setNotice(""); setMuted(false); setPlaybackBlocked(false);
     connection.current?.stop();
-    const call = new LiveVoiceConnection({
+    const call = new GeminiVoiceConnection({
       state: value => { if (mounted.current) setState(value); }, caption,
       error: message => { if (mounted.current) setError(message); },
       playbackBlocked: () => { if (mounted.current) setPlaybackBlocked(true); },
@@ -103,7 +104,7 @@ export function VoiceConversation({ token, session, onActiveChange, onOpenReport
 
   return <section className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain" aria-label="Live voice AI">
     <div className="rounded-xl border border-[var(--card-border)] bg-[var(--card-bg)] p-3">
-      <h3 className="font-semibold">Talk to FleetCore</h3>
+      <h3 className="font-semibold">Talk to FleetCore · Google Gemini</h3>
       <p className="mt-1 text-sm">Speak naturally. The AI will reply, ask for missing details, and prepare a load for your review.</p>
       <p className="mt-2 text-sm" role="status">{active ? (muted ? "Microphone muted" : state) : status?.message ?? (result instanceof Error ? "The live voice backend needs to be updated or restored before it can connect." : "Checking live voice availability…")}</p>
       <div className="mt-3 flex flex-wrap gap-2">
@@ -114,7 +115,7 @@ export function VoiceConversation({ token, session, onActiveChange, onOpenReport
               onClick={() => { connection.current?.mute(!muted); setMuted(!muted); }}>{muted ? <MicOff size={17} /> : <Mic size={17} />}{muted ? "Unmute" : "Mute"}</button></>}
         {playbackBlocked && <button type="button" className={button} onClick={() => void connection.current?.play().then(() => setPlaybackBlocked(false)).catch(() => setError("Allow audio playback to hear the assistant."))}>Enable audio</button>}
       </div>
-      <p className="mt-2 text-xs text-[var(--nav-text-color)]">Audio is shared with OpenAI during the call. You can interrupt. Calls end after five minutes or when you leave this screen.</p>
+      <p className="mt-2 text-xs text-[var(--nav-text-color)]">Audio is shared with Google Gemini during the call. You can interrupt. Calls end after five minutes or when you leave this screen.</p>
     </div>
     <div role="log" aria-label="Voice conversation captions" className="max-h-48 min-h-20 min-w-0 space-y-2 overflow-y-auto overscroll-contain">
       {!captions.length && <p className="text-sm text-[var(--nav-text-color)]">Try saying: “Yesterday truck 110 took a full load for Shaveco to Cape Town. Johan was driving.”</p>}

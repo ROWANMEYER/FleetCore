@@ -11,6 +11,7 @@ import * as operators from "./assistantOperators";
 import * as ceramicTiles from "./ceramicTiles";
 import * as ceramicBilling from "./ceramicBilling";
 import * as assistantVoice from "./assistantVoice";
+import * as assistantGemini from "./assistantGemini";
 
 beforeEach(() => vi.stubEnv("FLEETCORE_ASSISTANT_EMAIL", "1"));
 afterEach(() => vi.unstubAllEnvs());
@@ -114,6 +115,7 @@ async function fixture() {
     "ceramicTiles:assign": ceramicTiles.assign,
     "ceramicBilling:confirm": ceramicBilling.confirm,
     "assistantVoice:reserveConnection": assistantVoice.reserveConnection,
+    "assistantGemini:reserveConnection": assistantGemini.reserveConnection,
   };
   const runMutation = (reference: FunctionReference<"mutation">, args: Record<string, unknown>) => {
     const fn = routeMutations[getFunctionName(reference)];
@@ -124,7 +126,7 @@ async function fixture() {
     const queries: Record<string, unknown> = { "dailyRoutes:getQuickSendReport": getQuickSendReport,
       "ceramicTiles:list": ceramicTiles.list, "ceramicTiles:fleetChoices": ceramicTiles.fleetChoices,
       "ceramicBilling:preview": ceramicBilling.preview, "assistantVoice:context": assistantVoice.context,
-      "assistantCapture:get": getAssistant };
+      "assistantCapture:get": getAssistant, "assistantGemini:context": assistantGemini.context };
     const fn = queries[getFunctionName(reference)];
     if (!fn) throw new Error("Unexpected query");
     return call(fn, args);
@@ -648,5 +650,78 @@ describe("live voice load review and provider gates", () => {
       await expect(h.call(assistantVoice.start, { token: "regional", region: "garden_route" })).rejects.toThrow("before reconnecting");
       expect(fetch).toHaveBeenCalledTimes(1);
     } finally { vi.unstubAllGlobals(); }
+  });
+});
+
+
+describe("production Google Gemini voice gates", () => {
+  function ready() {
+    vi.stubEnv("FLEETCORE_VOICE_PROVIDER", "gemini");
+    vi.stubEnv("GEMINI_API_KEY", "private-gemini-test-key");
+    vi.stubEnv("FLEETCORE_GEMINI_MODEL", "gemini-3.8-live");
+    vi.stubEnv("FLEETCORE_GEMINI_PROJECT_APPROVED", "1");
+    vi.stubEnv("FLEETCORE_VOICE_AI", "1");
+  }
+  afterEach(() => vi.unstubAllGlobals());
+  it.each([
+    ["FLEETCORE_VOICE_PROVIDER", "openai"], ["GEMINI_API_KEY", ""],
+    ["FLEETCORE_GEMINI_MODEL", "unsupported"], ["FLEETCORE_GEMINI_PROJECT_APPROVED", "0"],
+    ["FLEETCORE_VOICE_AI", "0"],
+  ])("blocks %s before catalogue access, usage or provider calls", async (name, value) => {
+    const h = await fixture(); ready(); vi.stubEnv(name, value);
+    const provider = vi.fn(); vi.stubGlobal("fetch", provider);
+    const query = vi.spyOn(h.db, "query");
+    await expect(h.call(assistantGemini.status, { token: "regional" })).resolves.toMatchObject({ enabled: false });
+    await expect(h.call(assistantGemini.start, { token: "regional" })).rejects.toThrow();
+    expect(query.mock.calls.map(([table]) => table)).not.toContain("customers");
+    expect(h.db.all("assistantUsage")).toHaveLength(0);
+    expect(provider).not.toHaveBeenCalled();
+  });
+  it("issues a constrained single-use token for a real enabled operator and enforces their region", async () => {
+    const h = await fixture(); ready();
+    const provider = vi.fn().mockResolvedValue(new Response(JSON.stringify({ name: "auth_tokens/ephemeral-test" })));
+    vi.stubGlobal("fetch", provider);
+    const before = Date.now();
+    const reply = await h.call(assistantGemini.start, { token: "regional", region: "eastern_cape" });
+    expect(reply).toMatchObject({ clientSecret: "auth_tokens/ephemeral-test", model: "gemini-3.8-live" });
+    expect(JSON.stringify(reply)).not.toContain("private-gemini-test-key");
+    expect(provider).toHaveBeenCalledWith("https://generativelanguage.googleapis.com/v1beta/auth_tokens", expect.objectContaining({
+      headers: { "x-goog-api-key": "private-gemini-test-key", "Content-Type": "application/json" },
+    }));
+    const body = JSON.parse(provider.mock.calls[0][1].body);
+    expect(body.uses).toBe(1);
+    expect(Date.parse(body.newSessionExpireTime) - before).toBeGreaterThanOrEqual(60_000);
+    expect(Date.parse(body.expireTime) - before).toBeLessThanOrEqual(360_000);
+    expect(body.bidiGenerateContentSetup.model).toBe("models/gemini-3.8-live");
+    expect(body.bidiGenerateContentSetup.systemInstruction.parts[0].text).toContain('"region":"garden_route"');
+    expect(body.bidiGenerateContentSetup.systemInstruction.parts[0].text).toContain("George Agri");
+    expect(body.bidiGenerateContentSetup.tools[0].functionDeclarations.map((tool: { name: string }) => tool.name)).toEqual(["prepare_load", "prepare_office_report"]);
+    await expect(h.call(assistantGemini.start, { token: "regional" })).rejects.toThrow("before reconnecting");
+    expect(provider).toHaveBeenCalledTimes(1);
+    await expect(h.call(assistantVoice.start, { token: "regional" })).rejects.toThrow("has not been activated");
+    expect(provider).toHaveBeenCalledTimes(1);
+  });
+  it("denies expired/revoked operators and exhausted monthly allowance before provider access", async () => {
+    const h = await fixture(); ready();
+    const provider = vi.fn(); vi.stubGlobal("fetch", provider);
+    await expect(h.call(assistantGemini.start, { token: "expired" })).rejects.toThrow();
+    await h.call(operators.configure, { token: "valid", userId: h.regionalId, enabled: false });
+    await expect(h.call(assistantGemini.start, { token: "regional" })).rejects.toThrow("disabled for this account");
+    await h.call(operators.configure, { token: "valid", userId: h.regionalId, enabled: true, monthlyTurnLimit: 1 });
+    await h.call(assistantGemini.reserveConnection, { token: "regional" });
+    const policy = h.db.all("assistantOperators").find(row => row.userId === h.regionalId)!;
+    await h.db.patch(policy._id, { lastVoiceStartedAt: Date.now() - 21_000 });
+    await expect(h.call(assistantGemini.start, { token: "regional" })).rejects.toThrow("limit");
+    expect(provider).not.toHaveBeenCalled();
+  });
+  it("sanitizes provider errors and rejects malformed tokens", async () => {
+    ready();
+    const provider = vi.fn().mockResolvedValueOnce(new Response("private-provider-details", { status: 429 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ name: "not-a-token" })));
+    vi.stubGlobal("fetch", provider);
+    const first = await fixture();
+    await expect(first.call(assistantGemini.start, { token: "regional" })).rejects.toThrow("quota");
+    const second = await fixture();
+    await expect(second.call(assistantGemini.start, { token: "regional" })).rejects.toThrow("invalid connection token");
   });
 });

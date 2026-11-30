@@ -9,7 +9,7 @@ import { voiceSessionConfig } from "../src/lib/voice/sessionConfig";
 
 const scopeArgs = { token: v.string(), region: v.optional(captureRegion) };
 function configured() {
-  return process.env.FLEETCORE_VOICE_AI === "1" && !!process.env.OPENAI_API_KEY && !!process.env.FLEETCORE_REALTIME_MODEL;
+  return process.env.FLEETCORE_VOICE_PROVIDER !== "gemini" && process.env.FLEETCORE_VOICE_AI === "1" && !!process.env.OPENAI_API_KEY && !!process.env.FLEETCORE_REALTIME_MODEL;
 }
 export const status = query({
   args: { token: v.string() }, returns: v.object({ enabled: v.boolean(), message: v.string() }),

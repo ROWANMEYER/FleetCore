@@ -13,7 +13,10 @@ import * as ceramicBilling from "./ceramicBilling";
 import * as assistantVoice from "./assistantVoice";
 import * as assistantGemini from "./assistantGemini";
 
-beforeEach(() => vi.stubEnv("FLEETCORE_ASSISTANT_EMAIL", "1"));
+beforeEach(() => {
+  vi.stubEnv("FLEETCORE_ASSISTANT_EMAIL", "1");
+  vi.stubEnv("FLEETCORE_BACKEND_ID", "synthetic-test");
+});
 afterEach(() => vi.unstubAllEnvs());
 
 type Row = Record<string, unknown> & { _id: string };
@@ -646,7 +649,7 @@ describe("live voice load review and provider gates", () => {
       expect(JSON.stringify(reply)).not.toContain("private-test-key");
       const body = JSON.parse(fetch.mock.calls[0][1].body);
       expect(body).toMatchObject({ expires_after: { seconds: 60 }, session: { type: "realtime", model: "configured-test-model", output_modalities: ["audio"] } });
-      expect(body.session.tools.map((tool: { name: string }) => tool.name)).toEqual(["prepare_load", "prepare_office_report"]);
+      expect(body.session.tools.map((tool: { name: string }) => tool.name)).toEqual(["prepare_load", "prepare_office_report", "find_customers", "find_fleet", "get_planner_loads", "quote_load", "get_ceramic_shipment"]);
       await expect(h.call(assistantVoice.start, { token: "regional", region: "garden_route" })).rejects.toThrow("before reconnecting");
       expect(fetch).toHaveBeenCalledTimes(1);
     } finally { vi.unstubAllGlobals(); }
@@ -694,8 +697,9 @@ describe("production Google Gemini voice gates", () => {
     expect(Date.parse(body.expireTime) - before).toBeLessThanOrEqual(360_000);
     expect(body.bidiGenerateContentSetup.model).toBe("models/gemini-3.8-live");
     expect(body.bidiGenerateContentSetup.systemInstruction.parts[0].text).toContain('"region":"garden_route"');
-    expect(body.bidiGenerateContentSetup.systemInstruction.parts[0].text).toContain("George Agri");
-    expect(body.bidiGenerateContentSetup.tools[0].functionDeclarations.map((tool: { name: string }) => tool.name)).toEqual(["prepare_load", "prepare_office_report"]);
+    expect(body.bidiGenerateContentSetup.systemInstruction.parts[0].text).not.toContain("George Agri");
+    expect(body.bidiGenerateContentSetup.systemInstruction.parts[0].text).toContain("find_customers");
+    expect(body.bidiGenerateContentSetup.tools[0].functionDeclarations.map((tool: { name: string }) => tool.name)).toEqual(["prepare_load", "prepare_office_report", "find_customers", "find_fleet", "get_planner_loads", "quote_load", "get_ceramic_shipment"]);
     await expect(h.call(assistantGemini.start, { token: "regional" })).rejects.toThrow("before reconnecting");
     expect(provider).toHaveBeenCalledTimes(1);
     await expect(h.call(assistantVoice.start, { token: "regional" })).rejects.toThrow("has not been activated");

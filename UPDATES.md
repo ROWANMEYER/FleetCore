@@ -1,3 +1,14 @@
+# FleetCore agent MVP — 30 November 2026
+
+Separated a minimal agent branch from production source f536505. Reused the
+existing account/operator checks for the new knowledge reads, preserving shared
+legacy API contracts and existing validated saves. No DieselTrack/FleetComply
+migration, provider call or production deployment is included. See
+docs/agent/MVP.md. Broader foundation work is preserved on its original branch.
+All 1,350 tests / 90 files, type checks, focused lint, local backend acceptance
+(eight groups) and optimized build pass. The preview now serves this MVP.
+Production remains on f536505; publishing requires explicit approval.
+
 # FleetCore — Project Scope & Updates
 
 ## 2026-11-30 - Restore mobile Gemini microphone and playback startup

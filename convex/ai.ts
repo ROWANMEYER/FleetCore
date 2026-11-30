@@ -8,6 +8,7 @@ export const askLlama = action({
     prompt: v.string(),
   },
   handler: async (ctx, args) => {
+    if (process.env.FLEETCORE_ENVIRONMENT === "development") throw new Error("Ollama is disabled in isolated development.");
 
     const res = await fetch("http://localhost:11434/api/generate", {
       method: "POST",

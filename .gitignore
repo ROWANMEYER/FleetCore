@@ -49,3 +49,6 @@ mobile-walkthrough/
 
 .vercel
 .env*
+
+# Isolated synthetic development credentials and evidence
+.agent-dev/

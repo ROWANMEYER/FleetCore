@@ -8,10 +8,12 @@ import { GEMINI_LIVE_MODELS, geminiSessionConfig } from "../src/lib/voice/gemini
 
 const scopeArgs = { token: v.string(), region: v.optional(captureRegion) };
 export function geminiReadiness() {
+  if (process.env.FLEETCORE_ENVIRONMENT === "development") return { enabled: false, message: "Voice provider calls are disabled in isolated development." };
   if (process.env.FLEETCORE_VOICE_PROVIDER !== "gemini") return { enabled: false, message: "Google Gemini voice needs server setup. Browser dictation is available under Command entry." };
   if (!process.env.GEMINI_API_KEY?.trim() || !GEMINI_LIVE_MODELS.some(model => model === process.env.FLEETCORE_GEMINI_MODEL)) return { enabled: false, message: "Google Gemini voice needs an approved Google project, server API key and Live model setup. Browser dictation is available under Command entry." };
   if (process.env.FLEETCORE_GEMINI_PROJECT_APPROVED !== "1") return { enabled: false, message: "Google Gemini voice is awaiting approval of the project's billing and company audio/data settings." };
   if (process.env.FLEETCORE_VOICE_AI !== "1") return { enabled: false, message: "Google Gemini voice is configured but has not been activated." };
+  if (!process.env.FLEETCORE_BACKEND_ID) return { enabled: false, message: "Configure this FleetCore backend identity before starting voice." };
   return { enabled: true, message: "Google Gemini live voice conversation is available." };
 }
 function requireConfiguredGemini() {

@@ -1,3 +1,4 @@
+import { operationalKnowledge } from "../src/lib/assistant/knowledge";
 import { v } from "convex/values";
 import { api, internal } from "./_generated/api";
 import { action, internalMutation, query } from "./_generated/server";
@@ -9,7 +10,8 @@ import { voiceSessionConfig } from "../src/lib/voice/sessionConfig";
 
 const scopeArgs = { token: v.string(), region: v.optional(captureRegion) };
 function configured() {
-  return process.env.FLEETCORE_VOICE_PROVIDER !== "gemini" && process.env.FLEETCORE_VOICE_AI === "1" && !!process.env.OPENAI_API_KEY && !!process.env.FLEETCORE_REALTIME_MODEL;
+  if (process.env.FLEETCORE_ENVIRONMENT === "development") return false;
+  return !!process.env.FLEETCORE_BACKEND_ID && process.env.FLEETCORE_VOICE_PROVIDER !== "gemini" && process.env.FLEETCORE_VOICE_AI === "1" && !!process.env.OPENAI_API_KEY && !!process.env.FLEETCORE_REALTIME_MODEL;
 }
 export const status = query({
   args: { token: v.string() }, returns: v.object({ enabled: v.boolean(), message: v.string() }),
@@ -26,19 +28,16 @@ export const context = query({
     const region = await resolveEffectiveRegion(ctx, args.token, args.region);
     if (!region) throw new Error("Choose a capture region first.");
     const session = await ctx.runQuery(api.assistantCapture.get, { ...args, region });
-    const [customers, drivers, trucks, aliases] = await Promise.all([
-      ctx.db.query("customers").take(301), ctx.db.query("drivers").take(501),
-      ctx.db.query("trucks").take(501), ctx.db.query("pricingAliases").take(601),
-    ]);
-    const names = customers.slice(0, 300).filter(row => row.isActive);
-    return JSON.stringify({ today: captureDate(Date.now()), timezone: "Africa/Johannesburg", region,
-      captureDate: session?.date, drafts: session?.drafts, review: session?.voiceReview?.preview,
-      recentHistory: session?.turns.slice(-8).map(row => ({ operator: row.message, assistant: row.reply })),
-      customers: names.map(row => row.name),
-      aliases: aliases.slice(0, 600).flatMap(row => { const customer = names.find(c => c._id === row.customerId); return customer ? [{ alias: row.normalizedName, customer: customer.name }] : []; }),
-      drivers: drivers.slice(0, 500).filter(row => row.status !== "inactive" && !row.subcontractorId).map(row => row.driverName || row.name || "").filter(Boolean),
-      trucks: trucks.slice(0, 500).filter(row => row.status !== "inactive" && !row.subcontractorId).map(row => row.truckFleetNo || row.fleetNumber || "").filter(Boolean),
-      catalogTruncated: customers.length > 300 || drivers.length > 500 || trucks.length > 500 || aliases.length > 600,
+    const backendId = process.env.FLEETCORE_BACKEND_ID;
+    if (!backendId) throw new Error("Configure this backend's FleetCore identity before starting voice.");
+    const active = session?.drafts.find(draft => draft.key === session.activeDraft);
+    return JSON.stringify({ today: captureDate(Date.now()), timezone: "Africa/Johannesburg", backendId, region,
+      knowledge: operationalKnowledge, captureDate: session?.date,
+      draft: active ? { date: active.date, truck: active.truck, driver: active.driver, client: active.client,
+        origin: active.origin, destination: active.destination, quantity: active.quantity, quantityType: active.quantityType, fullLoad: active.fullLoad } : undefined,
+      review: session?.voiceReview?.preview,
+      recentHistory: session?.turns.slice(-4).map(row => ({ operator: row.message.slice(0, 500), assistant: row.reply.slice(0, 500) })),
+      retrieval: "Use the approved read tools for live facts. Names and records are not preloaded. Truncated results are partial; clarify before making claims.",
     });
   },
 });

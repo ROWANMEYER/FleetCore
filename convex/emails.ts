@@ -37,6 +37,7 @@ export async function sendResendEmail(args: {
   html: string;
   idempotencyKey?: string;
 }): Promise<{ id?: string; error?: string }> {
+  if (process.env.FLEETCORE_ENVIRONMENT === "development") throw new Error("Outbound email is disabled in isolated development.");
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {

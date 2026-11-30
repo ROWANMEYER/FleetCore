@@ -7,7 +7,7 @@ import { VoiceConversation } from "./VoiceConversation";
 
 const mock = vi.hoisted(() => ({ enabled: false, action: vi.fn(), mutation: vi.fn() }));
 vi.mock("convex/react", () => ({ useQueries: () => ({ status: { enabled: mock.enabled, message: mock.enabled ? "Live voice conversation is available." : "Google Gemini voice needs server setup." } }),
-  useAction: () => mock.action, useMutation: () => mock.mutation }));
+  useAction: () => mock.action, useConvex: () => ({ query: vi.fn() }), useMutation: () => mock.mutation }));
 type Session = NonNullable<FunctionReturnType<typeof api.assistantCapture.get>>;
 const session: Session = { date: "2026-11-28", region: "garden_route", revision: 1, drafts: [], turns: [], activeDraft: undefined, voiceReview: undefined };
 const render = (patch: Partial<Session> = {}) => renderToStaticMarkup(<VoiceConversation token="synthetic" session={{ ...session, ...patch }} onActiveChange={vi.fn()} onOpenReport={vi.fn()} />);

@@ -1,3 +1,4 @@
+import { isVoiceToolName } from "./toolNames";
 import type { VoiceCallbacks } from "./LiveVoiceConnection";
 import { browserGeminiAudio, type GeminiAudio } from "./geminiAudio";
 import { GEMINI_LIVE_MODELS } from "./geminiSession";
@@ -109,7 +110,7 @@ export class GeminiVoiceConnection {
       this.seen.add(call.id);
       let response: unknown;
       try {
-        if (call.name !== "prepare_load" && call.name !== "prepare_office_report") throw new Error("Only draft and report preparation are available. Saving and email sending require their review buttons.");
+        if (!isVoiceToolName(call.name)) throw new Error("Only draft and report preparation are available. Saving and email sending require their review buttons.");
         response = await this.callbacks.tool(call.name, record(call.args), call.id);
       } catch (error) { response = { error: error instanceof Error ? error.message : "The draft could not be prepared." }; }
       if (!this.cancelled.has(call.id)) this.send({ toolResponse: { functionResponses: [{ id: call.id, name: call.name, response }] } });

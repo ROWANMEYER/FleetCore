@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useAction, useMutation, useQueries, type RequestForQueries } from "convex/react";
+import { useAction, useMutation, useQueries, useConvex, type RequestForQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { Mic, MicOff, PhoneOff } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -9,6 +9,7 @@ import { newRequestKey } from "@/src/lib/requestKey";
 import { formatCurrency } from "@/src/pdf/formatters";
 import { type VoiceCaption } from "@/src/lib/voice/LiveVoiceConnection";
 import { GeminiVoiceConnection } from "@/src/lib/voice/GeminiVoiceConnection";
+import { queryKnowledge } from "@/src/lib/assistant/queryKnowledge";
 import { voiceLoad, voiceReportRange } from "@/src/lib/voice/toolInput";
 
 type Session = NonNullable<FunctionReturnType<typeof api.assistantCapture.get>>;
@@ -21,6 +22,7 @@ export function VoiceConversation({ token, session, onActiveChange, onOpenReport
   const queries = useMemo<RequestForQueries>(() => ({ status: { query: api.assistantGemini.status, args: { token } } }), [token]);
   const result = useQueries(queries).status as FunctionReturnType<typeof api.assistantGemini.status> | Error | undefined;
   const status = result instanceof Error ? undefined : result;
+  const convex = useConvex();
   const startSession = useAction(api.assistantGemini.start);
   const stage = useMutation(api.assistantCapture.prepareVoice);
   const confirm = useMutation(api.assistantCapture.confirmVoice);
@@ -75,6 +77,8 @@ export function VoiceConversation({ token, session, onActiveChange, onOpenReport
           if (mounted.current) setReportRange(range);
           return { message: "The office report range is ready. Ask the operator to open report preparation and choose recipients. No email has been sent.", ...range };
         }
+        if (name !== "prepare_load") return queryKnowledge(convex, { token, region: session.region,
+          backendId: process.env.NEXT_PUBLIC_FLEETCORE_BACKEND_ID ?? "" }, name, args);
         const prepared = await stage({ token, region: session.region, revision: revision.current,
           requestId: newRequestKey(), draft: voiceLoad(args) });
         revision.current = prepared.revision;

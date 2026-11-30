@@ -9,11 +9,13 @@
  */
 
 import type * as adminSettings from "../adminSettings.js";
+import type * as agentDevelopment from "../agentDevelopment.js";
 import type * as ai from "../ai.js";
 import type * as assistantCapture from "../assistantCapture.js";
 import type * as assistantCeramics from "../assistantCeramics.js";
 import type * as assistantFields from "../assistantFields.js";
 import type * as assistantGemini from "../assistantGemini.js";
+import type * as assistantKnowledge from "../assistantKnowledge.js";
 import type * as assistantOperators from "../assistantOperators.js";
 import type * as assistantReports from "../assistantReports.js";
 import type * as assistantVoice from "../assistantVoice.js";
@@ -99,11 +101,13 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   adminSettings: typeof adminSettings;
+  agentDevelopment: typeof agentDevelopment;
   ai: typeof ai;
   assistantCapture: typeof assistantCapture;
   assistantCeramics: typeof assistantCeramics;
   assistantFields: typeof assistantFields;
   assistantGemini: typeof assistantGemini;
+  assistantKnowledge: typeof assistantKnowledge;
   assistantOperators: typeof assistantOperators;
   assistantReports: typeof assistantReports;
   assistantVoice: typeof assistantVoice;

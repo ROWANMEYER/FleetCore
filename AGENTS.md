@@ -1,3 +1,5 @@
+> **Current MVP:** Read docs/agent/MVP.md first. Work only on FleetCore; cross-app migration and live voice/phone setup are deferred. Never deploy without explicit approval.
+
 # FleetCore — Agent Instructions
 
 > **Read first**: `PROJECT_CONTEXT.md` (full architecture reference) and `UPDATES.md` (changelog + current working-tree state) describe the complete project scope. This file is the quick-reference cheat sheet.

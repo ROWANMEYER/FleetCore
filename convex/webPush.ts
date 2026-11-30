@@ -16,6 +16,7 @@ import webpush from "web-push";
 const VAPID_SUBJECT = process.env.VAPID_SUBJECT || "mailto:ops@fleetcore.app";
 
 function getWebPush(): typeof webpush {
+  if (process.env.FLEETCORE_ENVIRONMENT === "development") throw new Error("Push delivery is disabled in isolated development.");
   const publicKey = process.env.VAPID_PUBLIC_KEY;
   const privateKey = process.env.VAPID_PRIVATE_KEY;
   if (!publicKey || !privateKey) {

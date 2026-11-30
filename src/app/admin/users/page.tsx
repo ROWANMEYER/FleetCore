@@ -41,7 +41,7 @@ export default function AdminUsersPage() {
   const { token, user: me } = useAuth();
   const { addToast } = useToast();
 
-  const users = useQuery(api.users.listUsers, token ? { token } : "skip");
+  const users = useQuery(api.users.listUsers, token && me?.role === "admin" ? { token } : "skip");
   const createUser = useAction(api.users.createUser);
   const updateUser = useAction(api.users.updateUser);
   const deleteUser = useMutation(api.users.deleteUser);

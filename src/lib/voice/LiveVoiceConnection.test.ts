@@ -45,7 +45,7 @@ describe("live speech-to-speech transport", () => {
     const outputs = h.channel.send.mock.calls.map(([value]) => JSON.parse(value)).filter(row => row.item?.type === "function_call_output");
     expect(outputs).toHaveLength(4);
     expect(outputs.every(row => JSON.parse(row.item.output).error.includes("review button"))).toBe(true);
-    expect(voiceSessionConfig("configured-model", "{}").tools.map(tool => tool.name)).toEqual(["prepare_load", "prepare_office_report"]);
+    expect(voiceSessionConfig("configured-model", "{}").tools.map(tool => tool.name)).toEqual(["prepare_load", "prepare_office_report", "find_customers", "find_fleet", "get_planner_loads", "quote_load", "get_ceramic_shipment"]);
   });
 
   it("stops the microphone and peer on end and on startup failure", async () => {

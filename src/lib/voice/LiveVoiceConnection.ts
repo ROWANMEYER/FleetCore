@@ -1,5 +1,6 @@
 export type VoiceCaption = { id: string; speaker: "user" | "assistant"; text: string };
-export type VoiceTool = "prepare_load" | "prepare_office_report";
+import { isVoiceToolName, type VoiceTool } from "./toolNames";
+export type { VoiceTool } from "./toolNames";
 type Callbacks = {
   state: (state: string) => void; caption: (caption: VoiceCaption) => void;
   tool: (name: VoiceTool, args: Record<string, unknown>, callId: string) => Promise<unknown>;
@@ -124,7 +125,7 @@ export class LiveVoiceConnection {
         this.calls.add(call.call_id);
         let result: unknown;
         try {
-          if (call.name !== "prepare_load" && call.name !== "prepare_office_report") throw new Error("That action is unavailable. Loads require the review button; emails require office approval.");
+          if (!isVoiceToolName(call.name)) throw new Error("That action is unavailable. Loads require the review button; emails require office approval.");
           const args: unknown = JSON.parse(call.arguments);
           if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("Please clarify the load details.");
           result = await this.callbacks.tool(call.name, args as Record<string, unknown>, call.call_id);

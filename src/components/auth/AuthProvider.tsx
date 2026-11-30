@@ -6,11 +6,14 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
 } from "react";
-import { useAction, useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQueries, type RequestForQueries } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import { newRequestKey } from "@/src/lib/requestKey";
+import { BackendUnavailable, backendFailureMessage } from "./BackendUnavailable";
 
 const TOKEN_KEY = "fleetcore-session-token";
 // Last-known session user, cached so the app can render (and queue offline
@@ -110,7 +113,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const session = useQuery(api.userSessions.getSessionUser, token ? { token } : "skip");
+  // useQueries returns server errors as values. Keep them out of the render
+  // exception path so a disabled deployment can explain the outage and stop
+  // authenticated children from querying with a cached, unverified session.
+  const sessionQueries = useMemo(() => {
+    const queries: RequestForQueries = {};
+    if (token) queries.session = { query: api.userSessions.getSessionUser, args: { token } };
+    return queries;
+  }, [token]);
+  const sessionResult = useQueries(sessionQueries).session as FunctionReturnType<typeof api.userSessions.getSessionUser> | Error | undefined;
+  const sessionError = sessionResult instanceof Error ? sessionResult : null;
+  const session = sessionResult instanceof Error ? undefined : sessionResult;
 
   // While the session query is pending (or unreachable because we're offline),
   // fall back to the last-known user so the app shell renders instead of
@@ -149,17 +162,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = useCallback(
     async (email: string, password: string): Promise<LoginResult> => {
       const newToken = generateToken();
-      const res = (await loginAction({
-        email,
-        password,
-        token: newToken,
-        device: getDeviceLabel(),
-        userAgent: typeof navigator !== "undefined" ? navigator.userAgent : undefined,
-      })) as {
-        ok?: boolean;
-        error?: string;
-        user?: AuthUser;
-      };
+      let res: { ok?: boolean; error?: string; user?: AuthUser };
+      try {
+        res = (await loginAction({
+          email,
+          password,
+          token: newToken,
+          device: getDeviceLabel(),
+          userAgent: typeof navigator !== "undefined" ? navigator.userAgent : undefined,
+        })) as typeof res;
+      } catch (error) {
+        return { ok: false, error: backendFailureMessage(error) };
+      }
       if (res && res.ok && res.user) {
         try {
           window.localStorage.setItem(TOKEN_KEY, newToken);
@@ -203,6 +217,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const effectiveFilter = user?.role === "regional"
     ? allowedRegions.find(region => region === regionFilter) ?? allowedRegions[0] ?? "all"
     : regionFilter;
+
+  if (sessionError) return <BackendUnavailable error={sessionError} />;
 
   return (
     <AuthContext.Provider

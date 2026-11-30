@@ -7,7 +7,7 @@ import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
-import { compositionProblem, DEFAULT_FUEL_COMPOSITION, pricingUnits, validDay, type AgreementType } from "@/convex/rateSheetFields";
+import { compositionProblem, DEFAULT_FUEL_COMPOSITION, pricingUnits, validDay, type AgreementType, type PricingUnit } from "@/convex/rateSheetFields";
 import { ConfirmDialog } from "@/src/components/common/ConfirmDialog";
 import { ModalShell } from "@/src/components/common/ModalShell";
 import { customerMonthlyRates } from "@/src/lib/fuel/monthlyRates";
@@ -186,6 +186,7 @@ export function SheetEditor({ token, sheet, customer, customerName, onDeleted }:
     } finally { setBusy(false); }
   }
   return <div className="space-y-6">
+    <PlannerTariffs token={token} sheet={{ ...sheet, revision }} hasUnsavedRates={!clean || adjustmentBusy} />
     <fieldset disabled={busy || deleting || adjustmentBusy} className="contents">
     <section className="glass-card rounded-xl p-5 space-y-3" aria-label="Customer agreement">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -323,4 +324,84 @@ export function SheetEditor({ token, sheet, customer, customerName, onDeleted }:
       </div>
     </ModalShell>
   </div>;
+}
+
+function PlannerTariffs({ token, sheet, hasUnsavedRates }: { token: string; sheet: Sheet; hasUnsavedRates: boolean }) {
+  const settings = useQuery(api.rateSheets.plannerSettings, { token, customerId: sheet.customerId });
+  if (settings === undefined) return null;
+  return <PlannerTariffSettings token={token} sheet={sheet} settings={settings} hasUnsavedRates={hasUnsavedRates} />;
+}
+
+function PlannerTariffSettings({ token, sheet, settings, hasUnsavedRates }: {
+  token: string; sheet: Sheet; settings: FunctionReturnType<typeof api.rateSheets.plannerSettings>; hasUnsavedRates: boolean;
+}) {
+  const publish = useMutation(api.rateSheets.publishPlannerTariffs);
+  const saveDefaults = useMutation(api.rateSheets.savePlannerDefaults);
+  const [effectiveDate, setEffectiveDate] = useState("");
+  const [origin, setOrigin] = useState(settings.defaults?.origin ?? "");
+  const [aliases, setAliases] = useState(settings.aliases.join(", "));
+  const [quantity, setQuantity] = useState(String(settings.defaults?.fullLoadQuantity ?? ""));
+  const [unit, setUnit] = useState<PricingUnit | "">(settings.defaults?.fullLoadUnit ?? "");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const date = effectiveDate || sheet.effectiveDate || "";
+
+  async function run(operation: () => Promise<unknown>, success: string) {
+    setBusy(true);
+    setMessage("");
+    setError("");
+    try {
+      await operation();
+      setMessage(success);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Could not save the Planner pricing settings.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="glass-card rounded-xl p-5 space-y-3">
+    <h2 className="font-semibold">Daily Planner pricing</h2>
+    <p className="text-sm">Publish the saved lanes for the date they take effect. Publishing again for the same date updates future quotes and keeps the earlier version in history.</p>
+    <div className="flex flex-wrap items-end gap-3">
+      <label className="grid gap-1 text-sm">Tariff effective date
+        <input className={input} type="date" value={date} onChange={event => setEffectiveDate(event.target.value)} />
+      </label>
+      <button className={button} disabled={busy || hasUnsavedRates || !validDay(date) || !sheet.lanes.length}
+        onClick={() => void run(() => publish({ token, customerId: sheet.customerId, effectiveDate: date, revision: sheet.revision }), `Tariffs published from ${date}.`)}>
+        Publish to Planner
+      </button>
+    </div>
+    {hasUnsavedRates && <p className="text-sm">Save your rate-sheet changes before publishing.</p>}
+    {settings.versions.length > 0 && <details className="text-sm">
+      <summary>Recent tariff versions</summary>
+      <ul className="mt-2 space-y-1">{settings.versions.map(version => <li key={version.id}>
+        Effective {version.date} · {version.laneCount} lanes · Published {new Date(version.publishedAt).toLocaleString("en-ZA", { timeZone: "Africa/Johannesburg" })}
+      </li>)}</ul>
+    </details>}
+    <div className="grid gap-3 sm:grid-cols-2">
+      <label className="grid gap-1 text-sm">Default pickup
+        <input className={input} value={origin} onChange={event => setOrigin(event.target.value)} />
+      </label>
+      <label className="grid gap-1 text-sm">Customer aliases (comma-separated)
+        <input className={input} value={aliases} onChange={event => setAliases(event.target.value)} />
+      </label>
+      <label className="grid gap-1 text-sm">Full-load quantity
+        <input className={input} type="number" min="0" step="any" value={quantity} onChange={event => setQuantity(event.target.value)} />
+      </label>
+      <label className="grid gap-1 text-sm">Full-load unit
+        <select className={input} value={unit} onChange={event => setUnit(event.target.value as PricingUnit | "")}>
+          <option value="">Choose unit</option>
+          {pricingUnits.filter(option => option !== "full").map(option => <option key={option}>{option}</option>)}
+        </select>
+      </label>
+    </div>
+    <button className={button} disabled={busy} onClick={() => void run(() => saveDefaults({
+      token, customerId: sheet.customerId, origin, aliases: aliases.split(","),
+      fullLoadQuantity: quantity.trim() ? Number(quantity) : undefined, fullLoadUnit: unit || undefined,
+    }), "Planner defaults saved.")}>Save defaults</button>
+    {message && <p role="status" className="text-sm">{message}</p>}
+    {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
+  </section>;
 }

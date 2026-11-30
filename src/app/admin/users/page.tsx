@@ -13,6 +13,7 @@ import { ModalShell } from "@/src/components/common/ModalShell";
 import { useToast } from "@/src/components/common/Toast";
 import { FlipCard } from "@/src/components/common/FlipCard";
 import { FlipHint } from "@/src/components/admin/FlipHint";
+import { AssistantOperatorSettings } from "@/src/components/admin/AssistantOperatorSettings";
 import {
   Users,
   Plus,
@@ -213,6 +214,7 @@ export default function AdminUsersPage() {
           </button>
         </div>
 
+        {token && <AssistantOperatorSettings token={token} />}
         {/* User list */}
         {sorted.length === 0 ? (
           <div className="text-center py-16 glass-card-premium rounded-xl border-dashed">

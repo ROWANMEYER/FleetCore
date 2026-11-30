@@ -52,6 +52,10 @@ type Load = {
   subcontractorRateType?: "per_unit" | "flat";
   /** Set by the planner board. Must be carried back untouched: the server treats a missing one as the load being removed. */
   loadId?: string;
+  pricingId?: string;
+  expectedTariffVersion?: Id<"tariffVersions">;
+  expectedTariffLane?: string;
+  expectedTariffRate?: number;
 };
 
 // Shared form control styling — big touch targets, readable text
@@ -163,6 +167,15 @@ function DailyPlannerInputForm() {
     subcontractorRate: "",
     subcontractorRateType: "per_unit",
   });
+  const quote = useQuery(api.rateSheets.plannerQuote, token && draftLoad.clientName.trim() ? {
+    token, date, client: draftLoad.clientName, fromLocations: draftLoad.fromLocations,
+    toLocations: draftLoad.toLocations, quantity: draftLoad.quantity, quantityType: draftLoad.quantityType,
+  } : "skip");
+  const automaticQuote = !draftLoad.rate.trim() && quote?.status === "priced" ? quote : undefined;
+  const pricingDefaults = quote && "defaults" in quote ? quote.defaults : undefined;
+  const defaultOrigin = pricingDefaults?.origin;
+  const fullLoadQuantity = pricingDefaults?.fullLoadQuantity;
+  const fullLoadUnit = pricingDefaults?.fullLoadUnit;
 
   // ---------------------------------------------------------------------------
   // PERSISTENT SCREEN DRAFT
@@ -548,6 +561,7 @@ function DailyPlannerInputForm() {
           subcontractorRate: l.subcontractorRate,
           subcontractorRateType: l.subcontractorRateType as "per_unit" | "flat" | undefined,
           loadId: l.loadId,
+          pricingId: l.pricingId,
         }));
         setLoads(mappedLoads);
       }
@@ -605,6 +619,7 @@ function DailyPlannerInputForm() {
 
     // Filter out empty strings
     const cleanFromLocations = draftLoad.fromLocations.filter((l) => l && l.trim() !== "");
+    if (!cleanFromLocations.length && defaultOrigin) cleanFromLocations.push(defaultOrigin);
     const cleanToLocations = draftLoad.toLocations.filter((l) => l && l.trim() !== "");
 
     // Validation - Simple and Explicit
@@ -619,8 +634,11 @@ function DailyPlannerInputForm() {
       toLocations: cleanToLocations,
       quantity: draftLoad.quantity,
       quantityType: draftLoad.quantityType || "tons",
-      rate: draftLoad.rate,
-      rateType: (draftLoad.rateType as "per_unit" | "flat") || "per_unit",
+      rate: automaticQuote ? String(automaticQuote.tariff.rate) : draftLoad.rate,
+      rateType: automaticQuote?.rateType ?? (draftLoad.rateType as "per_unit" | "flat"),
+      expectedTariffVersion: automaticQuote?.tariff.versionId,
+      expectedTariffLane: automaticQuote?.tariff.laneId,
+      expectedTariffRate: automaticQuote?.tariff.rate,
       sequence: loads.length + 1,
       kilometers: 0,
     };
@@ -691,7 +709,11 @@ function DailyPlannerInputForm() {
       return;
     }
 
-    setLoads(loads.map((l) => (l.id === editingLoadId ? editingLoadState : l)));
+    setLoads(loads.map((l) => l.id === editingLoadId ? {
+      ...editingLoadState,
+      expectedTariffVersion: l.rate === editingLoadState.rate && l.rateType === editingLoadState.rateType
+        ? l.expectedTariffVersion : undefined,
+    } : l));
     setEditingLoadId(null);
     setEditingLoadState(null);
   };
@@ -735,7 +757,7 @@ function DailyPlannerInputForm() {
   // Add Load is only enabled once the required fields are filled
   const canAddLoad =
     draftLoad.clientName.trim() !== "" &&
-    draftLoad.fromLocations.some((l) => l.trim() !== "") &&
+    (!!defaultOrigin || draftLoad.fromLocations.some((l) => l.trim() !== "")) &&
     draftLoad.toLocations.some((l) => l.trim() !== "");
 
   const handleSave = async () => {
@@ -769,7 +791,7 @@ function DailyPlannerInputForm() {
       client: l.clientName,
       quantity: l.quantity.toString(),
       quantityType: l.quantityType,
-      rate: l.rate.toString(),
+      rate: l.expectedTariffVersion ? "" : l.rate.toString(),
       rateType: l.rateType,
       fromLocations: l.fromLocations, // Pass array directly
       toLocations: l.toLocations, // Pass array directly
@@ -777,6 +799,10 @@ function DailyPlannerInputForm() {
       subcontractorRate: l.subcontractorRate,
       subcontractorRateType: l.subcontractorRateType,
       ...(l.loadId ? { loadId: l.loadId } : {}),
+      ...(l.pricingId ? { pricingId: l.pricingId } : {}),
+      ...(l.expectedTariffVersion ? { expectedTariffVersion: l.expectedTariffVersion } : {}),
+      ...(l.expectedTariffVersion && l.expectedTariffRate !== undefined ? { expectedTariffRate: l.expectedTariffRate } : {}),
+      ...(l.expectedTariffVersion && l.expectedTariffLane ? { expectedTariffLane: l.expectedTariffLane } : {}),
     }));
 
     try {
@@ -1380,14 +1406,14 @@ function DailyPlannerInputForm() {
                   <div className="flex gap-2">
                     <input
                       type="number"
-                      value={draftLoad.rate}
+                      value={automaticQuote ? String(automaticQuote.tariff.rate) : draftLoad.rate}
                       onChange={(e) => setDraftLoad({ ...draftLoad, rate: e.target.value })}
                       className={`${inputClass} flex-1`}
                       placeholder="0.00"
                     />
                     <select
-                      value={draftLoad.rateType}
-                      onChange={(e) => setDraftLoad({ ...draftLoad, rateType: e.target.value })}
+                      value={automaticQuote?.rateType ?? draftLoad.rateType}
+                      onChange={(e) => setDraftLoad({ ...draftLoad, rateType: e.target.value, rate: automaticQuote ? String(automaticQuote.tariff.rate) : draftLoad.rate })}
                       className={`${selectClass} w-32 shrink-0`}
                     >
                       {rateTypeOptions.map((opt) => (
@@ -1399,6 +1425,24 @@ function DailyPlannerInputForm() {
                   </div>
                 </div>
               </div>
+
+              {defaultOrigin && !draftLoad.fromLocations.some(location => location.trim()) && (
+                <p className="text-sm">Default pickup is {defaultOrigin}. Enter a pickup to override it.</p>
+              )}
+              {fullLoadQuantity && fullLoadUnit && (
+                <button type="button" className="text-sm underline" onClick={() => setDraftLoad(previous => ({
+                  ...previous,
+                  quantity: String(fullLoadQuantity),
+                  quantityType: fullLoadUnit === "ton" ? "tons" : `${fullLoadUnit}s`,
+                }))}>Use full-load quantity ({fullLoadQuantity})</button>
+              )}
+              {automaticQuote && <p className="text-sm">Tariff from {automaticQuote.tariff.effectiveDate} · {formatZAR(automaticQuote.amount)} total. Type a rate to override.</p>}
+              {!draftLoad.rate.trim() && quote?.status === "missing_tariff" && (
+                <p className="text-sm text-amber-500">No published tariff matches this load. Enter a rate or leave it unpriced.</p>
+              )}
+              {!draftLoad.rate.trim() && quote?.status === "needs_quantity" && (
+                <p className="text-sm text-amber-500">Enter a quantity in {quote.quantityType} to apply this tariff.</p>
+              )}
 
               {/* Subcontractor Rate (only in sub mode) */}
               {!isFleetMode && (

@@ -95,6 +95,7 @@ export default function SheetAddRow({
   // Keep decimal separators and trailing zeros while the amount is being typed.
   // The numeric total still comes from the existing quantity/rate calculation.
   const [amountInput, setAmountInput] = useState<string | null>(null);
+  const [quantityEntered, setQuantityEntered] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -110,24 +111,38 @@ export default function SheetAddRow({
   const focusCell = (field: string) => inputs.current[field]?.focus();
 
   const set = (field: keyof QuickAddDraft) => (value: string) => {
+    if (field === "qty") setQuantityEntered(true);
     setError(null);
     if (field === "qty" || field === "rate") setAmountInput(null);
     setDraft((prev) => ({ ...prev, [field]: value }));
   };
 
-  const amount = quickAddAmount(draft);
-  const rPerKm = quickAddRPerKm(draft);
+  const quote = useQuery(api.rateSheets.plannerQuote, token && draft.client.trim() ? {
+    token, date: draft.date, client: draft.client, fromLocations: [draft.origin], toLocations: [draft.destination],
+    quantity: quantityEntered ? draft.qty : "", quantityType: draft.unit,
+  } : "skip");
+  const automaticQuote = !draft.rate.trim() && quote?.status === "priced" ? quote : undefined;
+  const pricedDraft = automaticQuote
+    ? { ...draft, rate: String(automaticQuote.tariff.rate), rateType: automaticQuote.rateType }
+    : draft;
+  const amount = quickAddAmount(pricedDraft);
+  const rPerKm = quickAddRPerKm(pricedDraft);
 
   // The Amount cell is the load total. Typing into it back-solves the rate
   // against the quantity, so the column users see always matches the row.
   const setAmountFromInput = (value: string) => {
     setError(null);
-    setAmountInput(value);
-    setDraft((prev) => ({ ...prev, rate: amountToRate(value, prev) }));
+    setAmountInput(value || null);
+    setDraft((prev) => ({
+      ...prev,
+      rate: value.trim() ? amountToRate(value, { ...prev, rateType: pricedDraft.rateType }) : "",
+      rateType: pricedDraft.rateType,
+    }));
   };
 
   const reset = (keepDate: boolean) => {
     setAmountInput(null);
+    setQuantityEntered(false);
     setDraft((prev) => emptyQuickAddDraft(keepDate ? prev.date : defaultDate || todayIso()));
   };
 
@@ -146,7 +161,17 @@ export default function SheetAddRow({
     setSaving(true);
     setError(null);
     try {
-      await createDailyRoute({ ...buildQuickAddPayload(draft), region, token });
+      const payload = buildQuickAddPayload(draft);
+      await createDailyRoute({
+        ...payload, region, token,
+        loads: [{
+          ...payload.loads[0],
+          ...(!draft.rate.trim() ? { rate: "", quantity: quantityEntered ? draft.qty : "" } : {}),
+          ...(automaticQuote ? {
+            rate: "", expectedTariffVersion: automaticQuote.tariff.versionId, expectedTariffLane: automaticQuote.tariff.laneId, expectedTariffRate: automaticQuote.tariff.rate,
+          } : {}),
+        }],
+      });
 
       const outsideView =
         (rangeStart && draft.date < rangeStart) || (rangeEnd && draft.date > rangeEnd);
@@ -391,6 +416,12 @@ export default function SheetAddRow({
       </div>
 
       {/* ── Autocomplete sources ── */}
+      {!error && !regionBlocked && automaticQuote && (
+        <p className="px-2 text-xs">Tariff from {automaticQuote.tariff.effectiveDate}. Type an amount to override it.</p>
+      )}
+      {!error && !regionBlocked && !draft.rate.trim() && quote?.status === "needs_quantity" && (
+        <p className="px-2 text-xs text-amber-500">Enter the quantity in {quote.quantityType} under Details to apply the tariff.</p>
+      )}
       <datalist id="sheet-add-trucks">
         {(trucks ?? []).map((t: any) => (
           <option key={t._id} value={String(t.truckFleetNo ?? "")}>

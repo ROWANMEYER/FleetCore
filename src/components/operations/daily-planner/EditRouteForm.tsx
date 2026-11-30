@@ -34,6 +34,7 @@ type Load = {
   subcontractorRateType?: "per_unit" | "flat";
   /** Set by the planner board. Must be carried back untouched: the server treats a missing one as the load being removed. */
   loadId?: string;
+  pricingId?: string;
 };
 
 // --- Helpers ---
@@ -224,6 +225,7 @@ function EditRouteFormInner({
     subcontractorRate: l.subcontractorRate,
     subcontractorRateType: l.subcontractorRateType as "per_unit" | "flat" | undefined,
     loadId: l.loadId,
+    pricingId: l.pricingId,
   }));
 
   const [loads, setLoads] = useState<Load[]>(initialLoads);
@@ -438,6 +440,7 @@ function EditRouteFormInner({
         subcontractorRate: l.subcontractorRate,
         subcontractorRateType: l.subcontractorRateType,
         ...(l.loadId ? { loadId: l.loadId } : {}),
+        ...(l.pricingId ? { pricingId: l.pricingId } : {}),
       }));
 
       await updateRoute({

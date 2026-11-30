@@ -1,5 +1,134 @@
 # FleetCore — Project Scope & Updates
 
+## 2026-11-30 - Prepare Capture Assistant production release
+
+Prepared the existing operator controls, account limits/usage, command assistant,
+published-tariff capture and gated voice review flow for the live FleetCore site
+and dependable-quail-107 backend. This isolated release preserves the source
+working tree and excludes local migration settings, synthetic fixtures and the
+separate Gemini Free Tier test key/context. Voice and assistant email activation
+remain off pending the owner's requested production voice review. No paid model
+request, account enablement or company-data transfer to a voice provider is part
+of the release.
+
+The administrator copy now describes account access without pilot wording, and
+the PWA cache advances to v102. Production Convex dry run validates the existing
+backend and adds compatible tables/indexes without deleting indexes. All 1,326
+tests across 86 files, application/backend TypeScript, full lint (0 errors,
+62 warnings) and optimized webpack build pass. Activation decisions, data scope,
+provider requirements and rollback are in docs/CAPTURE_PRODUCTION_REVIEW.md.
+
+## 2026-11-29 - Add live Voice AI with a separate load review
+
+The owner clarified that browser dictation plus a rigid parser was not the
+expected assistant, and selected live back-and-forth voice with review before
+saving. Voice AI is now the default assistant mode. Native WebRTC carries audio
+to/from OpenAI Realtime, with captions, interruption, mute, audio-playback
+recovery and explicit end/cleanup. The earlier dictation/parser remains under
+the clearly labelled Command entry mode.
+
+The model receives bounded real fleet/customer/alias context and uses only
+prepare_load and prepare_office_report tools. The load tool saves a structured
+draft and validated review, never a Planner route. Only the separate Save this
+load mutation can capture it, rechecking account/region, draft revision, current
+tariff fingerprint and duplicates. Save retries are idempotent. Pending voice
+corrections replace the review and invalidate stale approvals. Existing route
+creation, rates, usage, reporting, correction/undo and Ceramic logic are reused.
+No voice write tool can allocate, remove or email a record.
+
+Server-only credentials mint short-lived browser credentials; provider calls
+require FLEETCORE_VOICE_AI=1, OPENAI_API_KEY and FLEETCORE_REALTIME_MODEL plus an
+enabled operator. Reconnects are throttled and count toward the existing monthly
+instruction allowance. Connection duration is bounded in the client; this is
+not a provider billing cap. No paid API activation or production release was
+authorized or performed. The three voice environment variables are confirmed
+unset on the development deployment, with all values hidden during inspection.
+
+Convex bindings regenerated and the development backend accepted the endpoints
+and compatible optional fields. Convex still reports team deployments disabled
+for exceeding free-plan limits, so live service and model/audio verification
+remain blocked. Mocked provider/transport tests cover captions, tool allowlists,
+cleanup, provider gates, draft-only preparation, explicit approval, tariff
+changes, access revocation and review rendering. See docs/CAPTURE_ASSISTANT.md
+for the separate activation prerequisites and supported voice/legacy flows.
+
+Validation: 1,326 tests across 86 files, application/Convex TypeScript, changed
+voice-file lint and an isolated optimized webpack build pass. Realtime provider
+calls/audio are mocked in the automated tests; no live model call was made.
+
+## 2026-11-28 - Handle Convex plan suspension without a session crash
+
+Convex disabled the team's deployments after the free-plan resource limit was
+exceeded. The backend rejects `userSessions:getSessionUser` before application
+code runs. The prior verification CLI had already warned about the plan limits;
+reactivation requires the owner to review team Usage/Billing or contact Convex
+support. No billing change, resource deletion or replacement deployment was made.
+
+The session provider now uses the installed SDK's non-throwing query collection
+with memoized requests. Query failure shows a clear paused-service notice and a
+manual Retry connection action, retaining the saved token and cached drafts.
+Authenticated children do not render against an unverified cached session when
+the server explicitly rejects it. Existing pending/offline behavior is retained.
+Sign-in action failures also return a friendly error instead of leaving the
+sign-in form stuck in its busy state. No backend sync is needed for this fix.
+
+Five regression tests cover suspension, generic errors without private error
+disclosure, pending/resolved queries, error classification and rejected sign-in
+actions. The localhost
+browser displays the paused-service screen successfully. Live assistant use is
+blocked until Convex re-enables the deployment; the earlier successful capture
+and preview checks predate that suspension.
+
+## 2026-11-28 - Integrate the Capture Assistant into the active localhost checkout
+
+Ported the older checkout's `fleetcore-capture-assistant.patch` into
+`C:\dev\Fleetcor` after `git apply --check` identified six conflicting files.
+The initial working tree contained only the private untracked `output/` folder;
+that work is retained. Current Ceramic extraction, restore choices, shared
+assignment, town-based pickup charges, billing history, report workspaces and
+customer notices are preserved.
+
+Enabled operators receive a typed/dictated capture conversation with transcript
+review, per-account/per-region saved drafts, cross-device resume, published
+tariffs, duplicate protection, quantity correction and guarded undo. Assistant
+access defaults off and is administered under Users → Capture Assistant
+operators, with monthly limits and South African usage periods. Regional
+sessions reuse the existing multi-region scope helpers. Published tariffs retain
+the source agreement/revision and reuse the existing dated fuel and customer
+notice arithmetic; captured prices remain snapshots with pricing audit events.
+
+Office preview preparation reuses the current scoped QuickSend report and
+transport email template. Recipients and exact load versions are saved for
+review. Sending requires its separate explicit approval endpoint and an enabled
+deployment flag; `FLEETCORE_ASSISTANT_EMAIL` is left disabled. Approval, frozen
+payloads and provider idempotency are tested with a mock, without real email.
+No paid model API is activated; instruction handling uses deterministic rules.
+
+The CLI identified `quixotic-gopher-969` as Development before backend sync and
+type generation. Real synthetic endpoint tests verified capture, correction,
+undo, duplicates, second-device drafts and unsent previews. Current Ceramic
+lookup, allocation, billing and reports were verified before enabling the
+assistant's development-only Ceramics connection, followed by a live adapter
+test. Billing retains its default chargeable tons rather than treating PDF
+weight as a tonnage override; main loads remain TRANSVAAL and local legs remain
+GEORGE → GEORGE in reports. Temporary Ceramic fixtures were removed.
+
+Validation: 1,310 tests across 83 files, application and Convex TypeScript,
+changed-file lint (zero errors, six pre-existing warnings), and an isolated
+optimized webpack build pass. The final full suite uses
+`npm test -- --maxWorkers=2`; two existing workbook tests hit their five-second
+timeouts during a competing high-concurrency run, then passed without changing
+their timeouts or assertions. Browser checks on localhost verify the pilot
+bubble, saved draft, capture, correction, office preview, disabled send control,
+operator management and microphone start/stop with no console errors. Actual
+human speech recognition, a physical phone/PWA and real email delivery remain
+unverified. No production deployment or commit is part of this task.
+
+The synthetic account, rates, demo loads, draft and unsent previews remain for
+manual testing. Private credentials/results are ignored under
+`output/capture-assistant/`. See `docs/CAPTURE_ASSISTANT.md` for exact localhost
+steps and `scripts/verify-capture-assistant.mjs` for the repeatable endpoint test.
+
 ## 2026-11-24 - Release Ceramic restore choices and town-based pickups
 
 The owner authorized committing and deploying both tested changes. Restore as

@@ -8,7 +8,7 @@ import { renderTransportReport } from "./templates/TransportReport";
 // Resend sender — set RESEND_FROM once a domain is verified (e.g.
 // "FleetCore <reports@yourdomain.co.za>"). The onboarding@resend.dev fallback
 // only delivers to the account owner's own email address.
-const SENDER = process.env.RESEND_FROM || "FleetCore <onboarding@resend.dev>";
+export const REPORT_SENDER = process.env.RESEND_FROM || "FleetCore <onboarding@resend.dev>";
 
 /**
  * Escape user-supplied strings before they reach the transport-report HTML.
@@ -29,18 +29,20 @@ const escapeHtml = (s: string) =>
  * The Resend Node SDK can hang in the Convex runtime, so we call the API
  * with plain `fetch` instead.
  */
-async function sendResendEmail(args: {
+export async function sendResendEmail(args: {
   apiKey: string;
   from: string;
   to: string[];
   subject: string;
   html: string;
+  idempotencyKey?: string;
 }): Promise<{ id?: string; error?: string }> {
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${args.apiKey}`,
       "Content-Type": "application/json",
+      ...(args.idempotencyKey ? { "Idempotency-Key": args.idempotencyKey } : {}),
     },
     body: JSON.stringify({
       from: args.from,
@@ -152,7 +154,7 @@ export const sendSummaryEmail = action({
 
     await sendResendEmail({
       apiKey,
-      from: SENDER,
+      from: REPORT_SENDER,
       to: validEmails,
       subject: args.subject,
       html,
@@ -233,7 +235,7 @@ export const sendLoadReportEmail = action({
       // 4. Send Email (direct fetch — Resend SDK hangs in Convex runtime)
       await sendResendEmail({
         apiKey,
-        from: SENDER,
+        from: REPORT_SENDER,
         to: validEmails,
         subject: args.subject,
         html,

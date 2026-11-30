@@ -3,11 +3,77 @@ import { ceramicBillingRules } from "./ceramicBillingFields";
 import { regionValidator } from "./regionFields";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { rateSheetFields, tariffHistoryFields } from "./rateSheetFields";
+import { rateSheetFields, tariffHistoryFields, agreementType } from "./rateSheetFields";
 import { driverPhoneNumber } from "./driverPhoneFields";
 import { ceramicRegion, ceramicShipmentSnapshot, ceramicStopOrder, ceramicBilling, ceramicAssignmentFields, ceramicRestoreMode } from "./ceramicTilesFields";
 
+import { laneField, pricingUnit, loadTariff } from "./rateSheetFields";
+import { assistantDateRange, captureDraft, captureRegion, voiceReview } from "./assistantFields";
+
 export default defineSchema({
+  assistantOperators: defineTable({
+    userId: v.id("users"), enabled: v.boolean(), monthlyTurnLimit: v.optional(v.number()),
+    updatedBy: v.id("users"), updatedAt: v.number(),
+    lastVoiceStartedAt: v.optional(v.number()),
+  }).index("by_user", ["userId"]),
+  assistantUsage: defineTable({
+    userId: v.id("users"), period: v.string(), turns: v.number(), captures: v.number(), reports: v.number(),
+  }).index("by_user_period", ["userId", "period"]),
+  assistantSessions: defineTable({
+    userId: v.id("users"), region: captureRegion, date: v.string(), revision: v.number(),
+    drafts: v.array(captureDraft), activeDraft: v.optional(v.string()),
+    lastRoute: v.optional(v.id("dailyRoutes")), lastFingerprint: v.optional(v.string()),
+    voiceReview: v.optional(voiceReview),
+  }).index("by_user_region", ["userId", "region"]),
+  assistantTurns: defineTable({
+    sessionId: v.id("assistantSessions"), requestId: v.string(), message: v.string(), reply: v.string(),
+    routeId: v.optional(v.id("dailyRoutes")),
+    operation: v.optional(v.union(v.literal("capture"), v.literal("quantity"), v.literal("undo"))),
+    previousQuantity: v.optional(v.string()), fingerprint: v.optional(v.string()), undone: v.optional(v.boolean()),
+    reportRange: v.optional(assistantDateRange),
+  }).index("by_session", ["sessionId"]).index("by_request", ["sessionId", "requestId"])
+    .index("by_session_operation_undone", ["sessionId", "operation", "undone"]),
+  assistantReports: defineTable({
+    userId: v.id("users"), region: captureRegion, startDate: v.string(), endDate: v.string(),
+    recipientIds: v.array(v.id("recipients")), recipients: v.array(v.string()),
+    subject: v.string(), sender: v.string(), html: v.string(), signature: v.string(),
+    rows: v.array(v.object({ routeId: v.id("dailyRoutes"), sequence: v.number(), version: v.string() })),
+    status: v.union(v.literal("draft"), v.literal("queued"), v.literal("sending"), v.literal("sent"), v.literal("failed")),
+    attempt: v.number(), approvedAt: v.optional(v.number()), startedAt: v.optional(v.number()),
+    providerId: v.optional(v.string()), error: v.optional(v.string()),
+  }).index("by_user_region", ["userId", "region"]).index("by_signature_user", ["signature", "userId"]),
+  assistantReportApprovals: defineTable({
+    signature: v.string(), reportId: v.id("assistantReports"),
+  }).index("by_signature", ["signature"]),
+  assistantReportedLoads: defineTable({
+    routeId: v.id("dailyRoutes"), sequence: v.number(), version: v.string(),
+  }).index("by_route_sequence", ["routeId", "sequence"])
+    .index("by_route_sequence_version", ["routeId", "sequence", "version"]),
+  tariffVersions: defineTable({
+    customerId: v.id("customers"),
+    effectiveDate: v.string(),
+    sourceRevision: v.number(),
+    sourceSheetId: v.optional(v.id("rateSheets")),
+    agreementType: v.optional(agreementType), fuelCompositionPercent: v.optional(v.number()),
+    defaultPricingUnit: pricingUnit,
+    lanes: v.array(laneField),
+    publishedBy: v.id("users"),
+  }).index("by_customer_date", ["customerId", "effectiveDate"]),
+  pricingAliases: defineTable({
+    normalizedName: v.string(),
+    customerId: v.id("customers"),
+  }).index("by_name", ["normalizedName"]).index("by_customer", ["customerId"]),
+  loadPricingEvents: defineTable({
+    routeId: v.id("dailyRoutes"),
+    pricingId: v.string(),
+    actor: v.id("users"),
+    rate: v.string(),
+    rateType: v.string(),
+    tariff: loadTariff,
+    overridden: v.boolean(),
+    reason: v.optional(v.string()),
+  }).index("by_route", ["routeId"]),
+
   ceramicBillingSettings: defineTable({ ...ceramicBillingRules, effectiveDate: v.string(), customerId: v.optional(v.id("customers")), createdAt: v.number(), createdBy: v.id("users") }).index("by_effectiveDate", ["effectiveDate"]),
   ceramicBillingHistory: defineTable({ shipmentId: v.id("ceramicShipments"), routeDate: v.string(), version: v.number(), billing: ceramicBilling, recordedAt: v.number(), recordedBy: v.string(), reason: v.string() }).index("by_shipment", ["shipmentId"]),
   /** Append-only audit of explicit recoveries; source revisions and billing stay intact. */
@@ -126,6 +192,7 @@ export default defineSchema({
     zoomLevel: v.float64(),
   }).index("by_clientId", ["clientId"]),
   customers: defineTable({
+    pricingDefaults: v.optional(v.object({ origin: v.optional(v.string()), fullLoadQuantity: v.optional(v.number()), fullLoadUnit: v.optional(pricingUnit) })),
     accountNumber: v.optional(v.string()),
     address: v.optional(v.string()),
     contactPerson: v.optional(v.string()),
@@ -190,6 +257,8 @@ export default defineSchema({
         quantityType: v.string(),
         rate: v.string(),
         rateType: v.string(),
+        pricingId: v.optional(v.string()),
+        tariff: v.optional(loadTariff),
         subcontractorRate: v.optional(v.string()),
         subcontractorRateType: v.optional(v.string()),
         toLocations: v.array(v.string()),
@@ -214,6 +283,7 @@ export default defineSchema({
     planningSource: v.optional(v.union(v.literal("board"))),
   })
     .index("by_ceramicShipmentId", ["ceramicShipmentId"])
+    .index("by_offlineKey", ["offlineKey"])
     .index("by_routeDate", ["routeDate"])
     .index("by_routeDate_truckFleetNoStr", ["routeDate", "truckFleetNoStr"]),
   damageLogs: defineTable({

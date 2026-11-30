@@ -8,6 +8,7 @@ import { AmbientBackground } from "@/src/components/AmbientBackground";
 import { useAuth } from "./AuthProvider";
 import { MobileChromeProvider, useMobileChrome } from "@/src/components/MobileChromeContext";
 import { isMobileAppEnvironment } from "@/src/lib/appMode";
+import CaptureAssistant from "@/src/components/operations/daily-planner/CaptureAssistant";
 
 /* Phones keep the existing operational screens, Fuel Composition and Birthdays.
    Desktop keeps the full sidebar and all screens. */
@@ -147,6 +148,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {showApp && <Navigation />}
 
         <AppMain showApp={showApp}>{showApp || showLogin || showStandalone ? children : null}</AppMain>
+        {showApp && user && <CaptureAssistant key={user._id} />}
       </div>
     </MobileChromeProvider>
   );

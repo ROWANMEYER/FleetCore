@@ -6,6 +6,8 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { calculateLoadAmount, loadFingerprint } from "./utils";
 import { resolveUserScope, resolveEffectiveRegion, selectScopeRegion, canAccessRegion } from "./userSessions";
+import { pricePlannerLoads, recordLoadPricing } from "./plannerPricing";
+import { pricingOperator } from "./tariffPricing";
 
 // Helper to Centralize logic 
 function deriveTripAggregates(loads: any[]) {
@@ -186,6 +188,10 @@ export const createDailyRoute = mutation({
         toLocations: v.array(v.string()),
         kilometers: v.optional(v.number()),
         loadId: v.optional(v.string()),
+        fullLoad: v.optional(v.boolean()),
+        expectedTariffVersion: v.optional(v.id("tariffVersions")),
+        expectedTariffLane: v.optional(v.string()),
+        expectedTariffRate: v.optional(v.number()),
         subcontractorRate: v.optional(v.string()),
         subcontractorRateType: v.optional(v.string()),
       })
@@ -215,21 +221,20 @@ export const createDailyRoute = mutation({
     // Normalize Loads: Enforce Flat Rate Logic (Qty 0 -> 1)
     // REMOVED: We now support explicit rateType "flat" or "per_unit"
     // Quantity is kept as is (informational for flat rates)
-    const normalizedLoads = args.loads;
-
-    const now = Date.now();
-    const aggregates = deriveTripAggregates(normalizedLoads);
-
     // Idempotency: a replayed offline save (or a create whose response was lost)
     // must never insert the route twice — a route already carrying the key is
     // returned as-is.
     if (args.offlineKey) {
       const existing = await ctx.db
         .query("dailyRoutes")
-        .filter((q) => q.eq(q.field("offlineKey"), args.offlineKey))
+        .withIndex("by_offlineKey", (q) => q.eq("offlineKey", args.offlineKey))
         .first();
       if (existing) return existing._id;
     }
+
+    const normalizedLoads = await pricePlannerLoads(ctx, args.token, args.routeDate, args.loads);
+    const now = Date.now();
+    const aggregates = deriveTripAggregates(normalizedLoads);
 
     // Auto-calculate kilometers (Priority: Route KM > Legs > Max Load KM > Legacy Input)
     let finalKilometers = args.kilometers;
@@ -284,6 +289,8 @@ export const createDailyRoute = mutation({
       // Auto-complete if all loads are valid
       status: shouldAutoComplete(normalizedLoads) ? "completed" : "planned",
     });
+
+    await recordLoadPricing(ctx, id, args.token, normalizedLoads);
 
     // Auto-generate notes for subcontractor routes (only if not manually set and autoSubNotes enabled)
     if (args.subcontractorId && !args.notes) {
@@ -666,6 +673,11 @@ export const updateDailyRoute = mutation({
         toLocations: v.array(v.string()),
         kilometers: v.optional(v.number()),
         loadId: v.optional(v.string()),
+        pricingId: v.optional(v.string()),
+        fullLoad: v.optional(v.boolean()),
+        expectedTariffVersion: v.optional(v.id("tariffVersions")),
+        expectedTariffLane: v.optional(v.string()),
+        expectedTariffRate: v.optional(v.number()),
         subcontractorRate: v.optional(v.string()),
         subcontractorRateType: v.optional(v.string()),
       })
@@ -708,7 +720,8 @@ export const updateDailyRoute = mutation({
 
     // Normalize Loads: Enforce Flat Rate Logic (Qty 0 -> 1)
     // REMOVED: We now support explicit rateType "flat" or "per_unit"
-    const normalizedLoads = args.loads;
+    const normalizedLoads = await pricePlannerLoads(ctx, args.token, args.routeDate, args.loads, existingRoute.loads);
+    await recordLoadPricing(ctx, args.id, args.token, normalizedLoads, existingRoute.loads);
 
     // ── Board-managed loadId identity validation ─────────────────────────────
     // planningLoad._id ↔ dailyRoute.loads[].loadId is a stable identity
@@ -1057,9 +1070,13 @@ export const getQuickSendReport = query({
     startDate: v.string(),
     endDate: v.string(),
     completedOnly: v.optional(v.boolean()),
+    includeLoadReferences: v.optional(v.boolean()),
     token: v.optional(v.union(v.string(), v.null())), region: v.optional(regionValidator),
   },
   handler: async (ctx, args) => {
+    if (args.includeLoadReferences && (!args.region || !(await pricingOperator(ctx, args.token)))) {
+      throw new Error("Sign in and select a region to access report references.");
+    }
     const region = await resolveEffectiveRegion(ctx, args.token, args.region);
     // 1. Validation (MANDATORY)
     const isValidDate = (d: string) => !isNaN(Date.parse(d));
@@ -1145,6 +1162,7 @@ export const getQuickSendReport = query({
             notes: (load.notes ?? route.notes) || "",
             _routeId: route._id,
             _sequence: index,
+            ...(args.includeLoadReferences ? { hasTariff: !!load.tariff } : {}),
           });
         });
       }
@@ -1162,7 +1180,8 @@ export const getQuickSendReport = query({
     });
 
     return {
-      loads: loads.map(({ _routeId, _sequence, ...rest }) => rest),
+      loads: loads.map(({ _routeId, _sequence, ...rest }) => args.includeLoadReferences
+        ? { ...rest, routeId: _routeId, sequence: _sequence } : rest),
       summary: {
         totalLoads: loads.length,
         totalKm: totalKm,
@@ -1282,6 +1301,7 @@ export const updateLoadFields = mutation({
       ...loads[args.loadIndex],
       ...patch,
     };
+    await recordLoadPricing(ctx, args.routeId, args.token, [loads[args.loadIndex]], route.loads);
 
     // Recalculate aggregates
     const aggregates = deriveTripAggregates(loads);

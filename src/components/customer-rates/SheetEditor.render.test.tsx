@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { FunctionReturnType } from "convex/server";
+import { getFunctionName, type FunctionReference, type FunctionReturnType } from "convex/server";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { api } from "@/convex/_generated/api";
 import type { CustomerAdjustment } from "@/src/lib/fuel/customerAdjustments";
 import { SheetEditor } from "./SheetEditor";
 
 const mock = vi.hoisted(() => ({ notices: [] as CustomerAdjustment[], fuel: [] as { effectiveDate: string; pricePerLitre: number; compositionPercent?: number }[] }));
-vi.mock("convex/react", () => ({ useMutation: () => vi.fn(), useQuery: (_query: unknown,args: {customerId?:string} | "skip") => args !== "skip" && args?.customerId ? mock.notices : mock.fuel }));
+vi.mock("convex/react", () => ({ useMutation: () => vi.fn(), useQuery: (query: FunctionReference<"query">, args: {customerId?:string} | "skip") =>
+  getFunctionName(query) === "rateSheets:plannerSettings" ? { aliases: [], versions: [] }
+    : args !== "skip" && args?.customerId ? mock.notices : mock.fuel }));
 type Sheet = NonNullable<FunctionReturnType<typeof api.rateSheets.get>>;
 const base: Sheet = { _id: "sheet" as Id<"rateSheets">, _creationTime: 1, customerId: "customer" as Id<"customers">, defaultPricingUnit: "full", effectiveDate: "2026-08-01", notes: "", oldDieselPrice: 0, newDieselPrice: 0, contacts: [], revision: 1, createdAt: 1, updatedAt: 1, updatedBy: "admin" as Id<"users">, updatedByEmail: "admin@example.com", lanes: [{ id: "lane", loadingPoint: "George", destination: "Cape Town", rate: 1000, sortOrder: 0, date: "2026-09-01" }] };
 const render = (patch: Partial<Sheet> = {}) => renderToStaticMarkup(<SheetEditor token="synthetic" sheet={{ ...base, ...patch }} customerName="Synthetic customer" onDeleted={vi.fn()} />);

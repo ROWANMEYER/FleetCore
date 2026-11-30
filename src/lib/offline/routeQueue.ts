@@ -44,6 +44,9 @@ export interface QueuedRoutePayload {
     toLocations: string[];
     kilometers?: number;
     loadId?: string;
+    expectedTariffVersion?: Id<"tariffVersions">;
+    expectedTariffLane?: string;
+    expectedTariffRate?: number;
     subcontractorRate?: string;
     subcontractorRateType?: string;
   }>;

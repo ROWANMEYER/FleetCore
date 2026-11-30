@@ -1,3 +1,4 @@
+import { normalizePricingName, plannerDefaults, plannerQuoteResult, pricingOperator, quoteTariff } from "./tariffPricing";
 import { ceramicTownNames } from "../src/lib/ceramic-tiles/destinationTowns";
 import { customerAdjustmentDocument, customerAdjustmentRate } from "./customerAdjustmentFields";
 import { customerRateOnDate } from "../src/lib/fuel/customerAdjustments";
@@ -247,5 +248,96 @@ export const saveCustomerAdjustment = mutation({
     await ctx.db.patch(sheet._id, update);
     await recordHistory(ctx, { ...sheet, ...update }, "customer_adjustment", adjustmentId);
     return { revision, adjustmentId };
+  },
+});
+
+export const plannerSettings = query({
+  args: { token: v.string(), customerId: v.id("customers") },
+  returns: v.object({ defaults: v.optional(plannerDefaults), aliases: v.array(v.string()), versions: v.array(v.object({ id: v.id("tariffVersions"), date: v.string(), laneCount: v.number(), publishedAt: v.number() })) }),
+  handler: async (ctx, { token, customerId }) => {
+    await requireAdmin(ctx, token);
+    const customer = await ctx.db.get(customerId);
+    const aliases = await ctx.db.query("pricingAliases").withIndex("by_customer", q => q.eq("customerId", customerId)).collect();
+    const versions = await ctx.db.query("tariffVersions").withIndex("by_customer_date", q => q.eq("customerId", customerId)).order("desc").take(12);
+    return {
+      defaults: customer?.pricingDefaults,
+      aliases: aliases.map(row => row.normalizedName),
+      versions: versions.map(row => ({ id: row._id, date: row.effectiveDate, laneCount: row.lanes.length, publishedAt: row._creationTime })),
+    };
+  },
+});
+
+export const savePlannerDefaults = mutation({
+  args: {
+    token: v.string(), customerId: v.id("customers"), origin: v.string(), aliases: v.array(v.string()),
+    fullLoadQuantity: v.optional(v.number()), fullLoadUnit: v.optional(pricingUnit),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx, args.token);
+    const customer = await ctx.db.get(args.customerId);
+    if (!customer?.isActive) throw new Error("Select an active customer.");
+    const origin = args.origin.trim();
+    const aliases = [...new Set(args.aliases.map(normalizePricingName).filter(Boolean))];
+    if (aliases.length > 20 || aliases.some(alias => alias.length > 160) || origin.length > 160) {
+      throw new Error("Use at most 20 aliases and limit aliases and origin to 160 characters.");
+    }
+    const { fullLoadQuantity, fullLoadUnit } = args;
+    if (fullLoadQuantity !== undefined && (!Number.isFinite(fullLoadQuantity) || fullLoadQuantity <= 0 || !fullLoadUnit || fullLoadUnit === "full")) {
+      throw new Error("Enter a positive full-load quantity and its unit.");
+    }
+    for (const alias of aliases) {
+      const previous = await ctx.db.query("pricingAliases").withIndex("by_name", q => q.eq("normalizedName", alias)).first();
+      const names = await ctx.db.query("customers").withIndex("by_normalizedName", q => q.eq("normalizedName", alias)).collect();
+      if ((previous && previous.customerId !== args.customerId) || names.some(row => row.isActive && row._id !== args.customerId)) {
+        throw new Error(`"${alias}" is already used by another customer.`);
+      }
+    }
+    const previous = await ctx.db.query("pricingAliases").withIndex("by_customer", q => q.eq("customerId", args.customerId)).collect();
+    for (const row of previous) if (!aliases.includes(row.normalizedName)) await ctx.db.delete(row._id);
+    for (const alias of aliases) {
+      if (!previous.some(row => row.normalizedName === alias)) {
+        await ctx.db.insert("pricingAliases", { normalizedName: alias, customerId: args.customerId });
+      }
+    }
+    await ctx.db.patch(args.customerId, {
+      pricingDefaults: { origin: origin || undefined, fullLoadQuantity, fullLoadUnit: fullLoadQuantity === undefined ? undefined : fullLoadUnit },
+    });
+  },
+});
+
+export const publishPlannerTariffs = mutation({
+  args: { token: v.string(), customerId: v.id("customers"), effectiveDate: v.string(), revision: v.number() },
+  returns: v.id("tariffVersions"),
+  handler: async (ctx, args) => {
+    const user = await requireAdmin(ctx, args.token);
+    validDate(args.effectiveDate);
+    const sheet = await requireSheet(ctx, args.customerId);
+    if (!(await ctx.db.get(args.customerId))?.isActive) throw new Error("Select an active customer.");
+    if (sheet.revision !== args.revision) throw new Error("The rate sheet changed. Reload and review it before publishing.");
+    if (!sheet.lanes.length) throw new Error("Save at least one lane before publishing.");
+    if (!sheet.effectiveDate || !validDay(sheet.effectiveDate)) throw new Error("Save a valid rate-sheet date before publishing.");
+    const previous = await ctx.db.query("tariffVersions").withIndex("by_customer_date", q =>
+      q.eq("customerId", args.customerId).eq("effectiveDate", args.effectiveDate)).order("desc").first();
+    if (previous?.sourceRevision === sheet.revision
+      && previous.defaultPricingUnit === sheet.defaultPricingUnit
+      && JSON.stringify(previous.lanes) === JSON.stringify(sheet.lanes)) return previous._id;
+    return ctx.db.insert("tariffVersions", {
+      customerId: args.customerId, effectiveDate: args.effectiveDate, sourceRevision: sheet.revision,
+      sourceSheetId: sheet._id, agreementType: sheet.agreementType, fuelCompositionPercent: sheet.fuelCompositionPercent,
+      defaultPricingUnit: sheet.defaultPricingUnit, lanes: sheet.lanes, publishedBy: user._id,
+    });
+  },
+});
+
+export const plannerQuote = query({
+  args: {
+    token: v.string(), date: v.string(), client: v.string(), fromLocations: v.array(v.string()),
+    toLocations: v.array(v.string()), quantity: v.string(), quantityType: v.string(), fullLoad: v.optional(v.boolean()),
+  },
+  returns: plannerQuoteResult,
+  handler: async (ctx, args) => {
+    if (!(await pricingOperator(ctx, args.token))) throw new Error("Sign in again.");
+    return quoteTariff(ctx, args.date, args);
   },
 });
